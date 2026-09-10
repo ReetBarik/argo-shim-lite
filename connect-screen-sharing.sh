@@ -50,11 +50,20 @@ speaks_rfb_local() {
 }
 
 # Same probe, but executed ON a remote node through the shared jump connection.
+#
+# CRITICAL -- do not "simplify" this back to `-o ControlPath=<jump> -J <jump>`.
+# Handing the jump master's ControlPath to the OUTER ssh makes it reuse that
+# socket and silently IGNORE the host you asked for:
+#     socket -> homes-01;  ssh ... homes-02 hostname  ==>  prints "homes-01"
+# which makes every node probe answer from the same wrong machine. Scope the
+# shared connection to the jump leg only, inside ProxyCommand, and force the
+# outer connection to open its own channel (ControlPath=none).
 speaks_rfb_remote() {
     local node="$1"
-    ssh -o ControlPath="${JUMP_CP}" -o ControlMaster=no \
-        -o BatchMode=yes -o ConnectTimeout=10 \
-        -J "${JUMP_HOST}" "${REMOTE_USER}@${node}" \
+    ssh -o ControlMaster=no -o ControlPath=none \
+        -o ProxyCommand="ssh -o ControlPath=${JUMP_CP} -o BatchMode=yes -W %h:%p ${JUMP_HOST}" \
+        -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
+        "${REMOTE_USER}@${node}" \
         'exec 3<>/dev/tcp/127.0.0.1/'"${REMOTE_VNC_PORT}"' 2>/dev/null || exit 1
          read -r -t 4 -n 4 b <&3 2>/dev/null
          [ "$b" = "RFB" ]' 2>/dev/null
@@ -160,8 +169,12 @@ if [ -z "${TARGET_NODE}" ]; then
 fi
 
 echo "Opening VNC tunnel via ${TARGET_NODE}..."
-if ! ssh -f -N -o ControlPath="${JUMP_CP}" -o ControlMaster=no \
-         -J "${JUMP_HOST}" \
+# ControlPath=none + ProxyCommand for the same reason as the probe above: with
+# the jump master's ControlPath on this ssh, the -L forward would attach to
+# whatever node that socket already points at rather than TARGET_NODE.
+if ! ssh -f -N -o ControlMaster=no -o ControlPath=none \
+         -o ProxyCommand="ssh -o ControlPath=${JUMP_CP} -o BatchMode=yes -W %h:%p ${JUMP_HOST}" \
+         -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes \
          -L ${LOCAL_PORT}:localhost:${REMOTE_VNC_PORT} \
          "${REMOTE_USER}@${TARGET_NODE}"; then
     echo "Tunnel failed to start."
