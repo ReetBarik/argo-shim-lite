@@ -67,7 +67,7 @@ chmod 600 ~/.asksage/token
 
 ## Usage
 
-`--backend` is required. From any directory:
+`--backend` is required. `--backend` and `--identity` are the only launcher flags; any other argument is rejected with an error. Pass arguments through to Claude Code after a `--` (e.g. `argonne-claude.sh --backend=argo -- -p "task"`). From any directory:
 
 ```bash
 # Argo backend, using $USER as your Argo identity
@@ -81,30 +81,19 @@ argonne-claude.sh --backend=asksage
 
 # AskSage with the key passed inline
 argonne-claude.sh --backend=asksage --identity=sk-asksage-...
-
-# Launch with the best Sonnet as the main model instead of the best Opus
-argonne-claude.sh --backend=asksage --tier=exec
 ```
 
-### Model tiers
+### Model selection
 
 Both backends discover the model catalog at launch, rank every Claude entry by
 family and version, and resolve **the most capable Opus, Sonnet, and Haiku
-available** — whatever the gateway happens to call them. `--tier` decides which
-becomes the main model:
-
-| Tier | Main model | Reasoning effort | Meant for |
-|------|-----------|------------------|-----------|
-| `plan` (default) | best Opus | `xhigh` (`high` if the model predates xhigh) | design, planning, prompt-authoring sessions |
-| `exec` | best Sonnet | `high` | executing against an existing plan/spec |
-
-The tier implies the effort so there's only one decision per launch; export
-`CLAUDE_CODE_EFFORT_LEVEL` yourself to override the mapping.
+available** — whatever the gateway happens to call them. The best Opus becomes
+the main model (falling back to the best Sonnet if no Opus is served).
 
 All three resolved names are also pinned to Claude Code's model aliases, so
 switching mid-session is just `/model opus`, `/model sonnet`, or
 `/model haiku` — no need to know the gateway's exact id strings. Set
-`CLAUDE_TIER=exec` in your shell to change the default tier without the flag.
+`CLAUDE_CODE_EFFORT_LEVEL` yourself if you want a non-default reasoning effort.
 
 ### Identity
 
@@ -124,7 +113,7 @@ The `--identity` flag is the unified way to tell the launcher who you are. It ma
 
 1. Probes for a free local port (starting at 8082, or `ARGO_TUNNEL_PORT`) and opens an SSH tunnel to `apps.inside.anl.gov` via `homes.cels.anl.gov` on it (you'll be prompted for MFA). A stale tunnel or another service on the default port no longer requires manual edits — the launcher just picks the next free port.
 2. Probes for a second free port (starting at 8083, or `ARGO_PROXY_PORT`) and starts the local proxy on it, wired to the tunnel port. If another process grabs the port between probe and bind, the launcher retries on the next free one.
-3. Queries `/v1/models` through the proxy, ranks the catalog, and picks the best Opus / Sonnet / Haiku (see [Model tiers](#model-tiers)). Pin models manually with `ARGO_MODEL` / `ARGO_SMALL_FAST_MODEL` — the escape hatch if the gateway doesn't expose `/v1/models` or names models in a way the ranker mis-parses.
+3. Queries `/v1/models` through the proxy, ranks the catalog, and picks the best Opus / Sonnet / Haiku (see [Model selection](#model-selection)). Pin models manually with `ARGO_MODEL` / `ARGO_SMALL_FAST_MODEL` — the escape hatch if the gateway doesn't expose `/v1/models` or names models in a way the ranker mis-parses.
 4. Launches Claude Code wired up to the proxy with the picked model env vars.
 
 When you exit Claude, the proxy and SSH tunnel are torn down automatically.
@@ -134,7 +123,7 @@ When you exit Claude, the proxy and SSH tunnel are torn down automatically.
 1. Resolves your API key from env or token file.
 2. Queries `${ASKSAGE_BASE_URL}/v1/models` to discover which models the tenant serves. Skip the query by setting `ASKSAGE_MODEL` and/or `ASKSAGE_SMALL_FAST_MODEL` yourself.
 3. Probes whether the tenant accepts Claude Code's newer adaptive-thinking mode (`thinking: {type: "adaptive"}`, which Opus 4.7 turns on by default). When the backend rejects it, sets `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING=1` for this run. Skip the probe by setting `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` yourself.
-4. Ranks the catalog and picks the best Opus / Sonnet / Haiku (see [Model tiers](#model-tiers)). When adaptive thinking is rejected, candidates are first restricted to `opus-4-6` / `sonnet-4-6` models, since `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` is only honored by Claude Code for those model names; when AskSage adds adaptive support upstream, the probe starts succeeding and the full catalog (Opus 4.7, Opus 5, ...) becomes eligible automatically — no code change needed.
+4. Ranks the catalog and picks the best Opus / Sonnet / Haiku (see [Model selection](#model-selection)). When adaptive thinking is rejected, candidates are first restricted to `opus-4-6` / `sonnet-4-6` models, since `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` is only honored by Claude Code for those model names; when AskSage adds adaptive support upstream, the probe starts succeeding and the full catalog (Opus 4.7, Opus 5, ...) becomes eligible automatically — no code change needed.
 5. Launches Claude Code with `ANTHROPIC_BASE_URL` pointed at the Ask Sage endpoint, the picked model env vars, and (if applicable) the adaptive-thinking opt-out.
 
 ### Optional environment overrides
@@ -143,8 +132,7 @@ Common:
 
 - `CLAUDE_EXECUTABLE` — path or name of the `claude` binary to launch (defaults to `claude`).
 - `CLAUDE_AUTO_UPDATE` — set to `0` to skip the pre-launch `claude update` check. The launcher runs it before every session (90s timeout, never fatal — no network or a read-only install just launches the installed version). `DISABLE_AUTOUPDATER=1` is also honored. Requires a `claude` installed via the native installer (`install.sh`); npm-managed installs should update via npm instead.
-- `CLAUDE_TIER` — default for `--tier` (`plan` or `exec`).
-- `CLAUDE_CODE_EFFORT_LEVEL` — reasoning effort (`low`/`medium`/`high`/`xhigh`/`max`). If you set it yourself, the launcher's tier→effort mapping (plan → `xhigh`, exec → `high`) steps aside.
+- `CLAUDE_CODE_EFFORT_LEVEL` — reasoning effort (`low`/`medium`/`high`/`xhigh`/`max`). Passed through to Claude Code unchanged.
 
 Argo only:
 

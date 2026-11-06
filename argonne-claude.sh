@@ -3,14 +3,10 @@
 # Defaults
 BACKEND=""
 IDENTITY=""
-# Which discovered model becomes the main model: 'plan' -> best Opus,
-# 'exec' -> best Sonnet. Both are always resolved and exported as the
-# /model opus | /model sonnet aliases, so switching mid-session is instant.
-TIER="${CLAUDE_TIER:-plan}"
 
-# Parse args. Only --backend / --identity / --tier are consumed; everything
+# Parse args. Only --backend / --identity are consumed; everything
 # after `--` is forwarded verbatim to claude (e.g. `-- -p "task"` for headless
-# one-shot runs over ssh); anything else is ignored.
+# one-shot runs over ssh); any other argument is an error.
 CLAUDE_ARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -35,24 +31,12 @@ while [ $# -gt 0 ]; do
             IDENTITY="$2"
             shift 2
             ;;
-        --tier=*)
-            TIER="${1#--tier=}"
-            shift
-            ;;
-        --tier)
-            TIER="$2"
-            shift 2
-            ;;
         *)
-            shift
+            echo "Unknown argument: $1 (valid: --backend, --identity; pass claude args after --)" >&2
+            exit 1
             ;;
     esac
 done
-
-if [ "${TIER}" != "plan" ] && [ "${TIER}" != "exec" ]; then
-    echo "Unknown --tier: ${TIER} (use plan or exec)" >&2
-    exit 1
-fi
 
 CLAUDE_EXECUTABLE="${CLAUDE_EXECUTABLE:-claude}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -121,15 +105,13 @@ pick_best_models() {
     BEST_HAIKU="$(printf '%s\n' "${picks}" | sed -n 's/^BEST_HAIKU=//p')"
 }
 
-# Fill the MODEL_ENV array from BEST_* + tier. $1/$2: user overrides for the
+# Fill the MODEL_ENV array from BEST_*. $1/$2: user overrides for the
 # main and small/fast model (empty = use discovery).
 build_model_env() {
     local main_override="$1" fast_override="$2" main="" fast=""
     MODEL_ENV=()
     if [ -n "${main_override}" ]; then
         main="${main_override}"
-    elif [ "${TIER}" = "exec" ]; then
-        main="${BEST_SONNET:-${BEST_OPUS}}"
     else
         main="${BEST_OPUS:-${BEST_SONNET}}"
     fi
@@ -137,7 +119,7 @@ build_model_env() {
 
     if [ -n "${main}" ]; then
         MODEL_ENV+=("ANTHROPIC_MODEL=${main}")
-        echo -e "${GREEN}Main model (--tier=${TIER}): ${main}${NC}"
+        echo -e "${GREEN}Main model: ${main}${NC}"
     else
         echo -e "${YELLOW}Could not discover a main model; Claude Code will use its default (may fail against this backend).${NC}"
     fi
@@ -148,28 +130,12 @@ build_model_env() {
         echo -e "${GREEN}Small/fast model: ${fast}${NC}"
     fi
     # Pin the in-session /model aliases to the best discovered ids so
-    # switching tiers mid-session is just `/model opus` or `/model sonnet`.
+    # switching models mid-session is just `/model opus` or `/model sonnet`.
     [ -n "${BEST_OPUS}" ]   && MODEL_ENV+=("ANTHROPIC_DEFAULT_OPUS_MODEL=${BEST_OPUS}")
     [ -n "${BEST_SONNET}" ] && MODEL_ENV+=("ANTHROPIC_DEFAULT_SONNET_MODEL=${BEST_SONNET}")
     [ -n "${fast}" ]        && MODEL_ENV+=("ANTHROPIC_DEFAULT_HAIKU_MODEL=${fast}")
     if [ -n "${BEST_OPUS}" ] && [ -n "${BEST_SONNET}" ]; then
         echo -e "${YELLOW}Switch anytime with /model opus (${BEST_OPUS}) or /model sonnet (${BEST_SONNET}).${NC}"
-    fi
-    # The tier implies the reasoning effort, so it's one decision, not two:
-    # plan -> xhigh (best for design/planning work; downgraded to high when
-    # the picked model predates xhigh support), exec -> high (the
-    # cost/quality sweet spot, valid on every Claude model). An explicitly
-    # exported CLAUDE_CODE_EFFORT_LEVEL always wins.
-    if [ -z "${CLAUDE_CODE_EFFORT_LEVEL+set}" ]; then
-        local effort="high"
-        if [ "${TIER}" = "plan" ]; then
-            case "${main}" in
-                *opus-5*|*opus-4-7*|*opus-4-8*|*sonnet-5*|*fable*|*mythos*)
-                    effort="xhigh" ;;
-            esac
-        fi
-        MODEL_ENV+=("CLAUDE_CODE_EFFORT_LEVEL=${effort}")
-        echo -e "${GREEN}Reasoning effort (--tier=${TIER}): ${effort}${NC}"
     fi
 }
 
