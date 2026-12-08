@@ -158,13 +158,12 @@ The repo also carries a cost-efficiency config for Claude Code itself, distilled
 ./install-claude-config.sh
 ```
 
-This wires three things into `~/.claude` **by reference** — a `git pull` of this repo updates them, no reinstall needed:
+This wires two things into `~/.claude` **by reference** — a `git pull` of this repo updates them, no reinstall needed:
 
 - **Operating rules** (`claude-config/CLAUDE.md`, imported from `~/.claude/CLAUDE.md`): lean orchestration by default, heavy multi-agent reviews only for freezing artifacts (schemas, contracts, unattended plans), subagent reports capped at 500 words, escalation after two failed attempts, proactive handoff-prompt offers at phase boundaries.
-- **Context guard** (`claude-config/hooks/context-guard.py`, a `UserPromptSubmit` hook): if the session sat idle past the ~5-minute prompt-cache TTL with a ≥150K-token context, your next message is blocked once with the estimated re-warming cost — resend to proceed, or `/clear`/start fresh. Above 300K tokens it also nudges Claude to offer a session split. Fails open: any error lets the prompt through.
 - **Status line** (`claude-config/statusline.py`): model, effort, context size (green < 150K, yellow < 300K, red ≥ 300K with a `SPLIT?` marker), session cost, and lines changed.
 
-The installer is idempotent, backs up `settings.json` before touching it, preserves existing hooks, and never replaces a status line you already have (it prints the path to switch manually). Uninstall by removing the import line from `~/.claude/CLAUDE.md` and the `context-guard`/`statusLine` entries from `~/.claude/settings.json`, then `touch ~/.claude/.skip-argo-shim-config` so the launcher doesn't reinstall it.
+The installer is idempotent, backs up `settings.json` before touching it, and never replaces a status line you already have (it prints the path to switch manually). Uninstall by removing the import line from `~/.claude/CLAUDE.md` and the `statusLine` entry from `~/.claude/settings.json`, then `touch ~/.claude/.skip-argo-shim-config` so the launcher doesn't reinstall it.
 
 ## How it works
 
